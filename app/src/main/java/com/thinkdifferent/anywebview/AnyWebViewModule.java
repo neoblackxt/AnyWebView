@@ -50,16 +50,6 @@ public class AnyWebViewModule extends XposedModule {
     };
 
     private final WebViewProviderInjector injector = new WebViewProviderInjector(VIA, logger);
-    private boolean hooksInstalled;
-
-    @Override
-    public void onModuleLoaded(XposedModuleInterface.ModuleLoadedParam param) {
-        if (param.isSystemServer()) {
-            // Some optimized ROM/framework combinations miss the later lifecycle callback.
-            // ActivityThread.attach runs with the services class loader on the server thread.
-            installHooks(Thread.currentThread().getContextClassLoader());
-        }
-    }
 
     // hook() takes java.lang.reflect.Executable (API 26+), but this suppression is safe:
     // libxposed frameworks only exist on API 26+ (the api AAR declares minSdkVersion 26),
@@ -67,14 +57,7 @@ public class AnyWebViewModule extends XposedModule {
     @SuppressLint("NewApi")
     @Override
     public void onSystemServerStarting(XposedModuleInterface.SystemServerStartingParam param) {
-        installHooks(param.getClassLoader());
-    }
-
-    @SuppressLint("NewApi")
-    private synchronized void installHooks(final ClassLoader classLoader) {
-        if (hooksInstalled || classLoader == null) {
-            return;
-        }
+        final ClassLoader classLoader = param.getClassLoader();
         try {
             logger.d(VIA + ": entry point loaded (framework=" + getFrameworkName()
                     + " " + getFrameworkVersion() + ", api=" + getApiVersion() + ")");
@@ -85,7 +68,6 @@ public class AnyWebViewModule extends XposedModule {
                 getWebViewPackages = classSystemImpl.getDeclaredMethod("getWebViewPackages");
             } catch (NoSuchMethodException missingGetter) {
                 hookProviderFieldAfterConstruction(classSystemImpl, classLoader);
-                hooksInstalled = true;
                 return;
             }
             logger.d(VIA + ": hooking getWebViewPackages");
@@ -98,7 +80,6 @@ public class AnyWebViewModule extends XposedModule {
                     return merged != null ? merged : stockProviders;
                 }
             });
-            hooksInstalled = true;
         } catch (Throwable t) {
             logger.e(VIA + ": failed to hook SystemImpl", t);
         }
