@@ -4,21 +4,22 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 
 import java.io.IOException;
 
 final class WebViewSelection {
-    static final String AUTHORITY = "com.thinkdifferent.anywebview.selection";
-    private static final Uri URI = Uri.parse("content://" + AUTHORITY);
-    private static final String KEY = "selected_package";
+    private static final Uri LEGACY_URI = Uri.parse("content://com.thinkdifferent.anywebview.selection");
+    static final String GROUP = "webview_selection";
+    static final String KEY = "selected_package";
 
-    enum Result { APPLIED, CLEARED, SAVED_FOR_LATER, SAVE_FAILED }
+    enum Result { APPLIED, APPLIED_LOCALLY, CLEARED, SAVED_FOR_LATER, SAVED_LOCALLY, SAVE_FAILED }
 
     private WebViewSelection() {}
 
     private static SharedPreferences preferences(Context context) {
         return context.createDeviceProtectedStorageContext()
-                .getSharedPreferences("webview_selection", Context.MODE_PRIVATE);
+                .getSharedPreferences(GROUP, Context.MODE_PRIVATE);
     }
 
     static String get(Context context) {
@@ -26,9 +27,16 @@ final class WebViewSelection {
         return selected == null || selected.isEmpty() ? null : selected;
     }
 
-    static String readFromApp(Context systemContext) {
-        try (Cursor cursor = systemContext.getContentResolver().query(URI, null, null, null, null)) {
+    static String readForLegacyHook(Context systemContext) {
+        try (Cursor cursor = systemContext.getContentResolver().query(
+                LEGACY_URI, null, null, null, null)) {
             return cursor != null && cursor.moveToFirst() ? cursor.getString(0) : null;
+        }
+    }
+
+    static synchronized void syncRemote(Context context) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            RemoteWebViewSelection.publish(get(context));
         }
     }
 
@@ -46,24 +54,29 @@ final class WebViewSelection {
         if (!editor.commit()) {
             return Result.SAVE_FAILED;
         }
+        boolean synced = Build.VERSION.SDK_INT < 26 || RemoteWebViewSelection.publish(packageName);
         if (packageName == null) {
-            return Result.CLEARED;
+            return synced ? Result.CLEARED : Result.SAVED_LOCALLY;
         }
+        Result pending = synced ? Result.SAVED_FOR_LATER : Result.SAVED_LOCALLY;
         try {
             Process process = new ProcessBuilder("su", "-c",
                     "cmd webviewupdate set-webview-implementation " + packageName + " >/dev/null 2>&1")
                     .redirectErrorStream(true)
                     .start();
             try {
-                return process.waitFor() == 0 ? Result.APPLIED : Result.SAVED_FOR_LATER;
+                if (process.waitFor() == 0) {
+                    return synced ? Result.APPLIED : Result.APPLIED_LOCALLY;
+                }
+                return pending;
             } finally {
                 process.destroy();
             }
         } catch (IOException noSu) {
-            return Result.SAVED_FOR_LATER;
+            return pending;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            return Result.SAVED_FOR_LATER;
+            return pending;
         }
     }
 }

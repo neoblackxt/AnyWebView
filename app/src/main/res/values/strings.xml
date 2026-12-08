@@ -16,4 +16,6 @@
     <string name="selection_cleared">Saved choice cleared.</string>
     <string name="provider_pending">Choice saved. AnyWebView will try again when the module next loads.</string>
     <string name="selection_save_failed">Could not save the choice. Try again.</string>
+    <string name="selection_saved_locally">Saved on this device. AnyWebView will sync when it connects to Xposed.</string>
+    <string name="provider_applied_locally">WebView switched. AnyWebView will sync the choice when it connects to Xposed.</string>
 </resources>
