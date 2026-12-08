@@ -94,7 +94,7 @@ public class AnyWebViewModule extends XposedModule {
     // API 24-25, where the de.robv entry point applies.
     @SuppressLint("NewApi")
     private void hookProviderFieldAfterConstruction(
-            Class<?> classSystemImpl, ClassLoader classLoader) {
+            Class<?> classSystemImpl, ClassLoader classLoader) throws ReflectiveOperationException {
         final Field providerField = injector.findProviderPackagesField(
                 classSystemImpl, classLoader);
         if (providerField == null) {
@@ -114,5 +114,17 @@ public class AnyWebViewModule extends XposedModule {
                 }
             });
         }
+        // Samsung Android 17 also inlines SystemImpl's initialization into the service
+        // constructor. Its empty constructor returns before the provider field is assigned.
+        Method onStart = classLoader.loadClass("com.android.server.webkit.WebViewUpdateService")
+                .getDeclaredMethod("onStart");
+        hook(onStart).intercept(new XposedInterface.Hooker() {
+            @Override
+            public Object intercept(XposedInterface.Chain chain) throws Throwable {
+                injector.appendToService(chain.getThisObject(), classLoader);
+                return chain.proceed();
+            }
+        });
+        logger.d(VIA + ": hooked WebViewUpdateService.onStart before provider registration");
     }
 }
