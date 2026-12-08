@@ -32,6 +32,9 @@ public final class WebViewSettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (Build.VERSION.SDK_INT >= 26) {
+            RemoteWebViewSelection.connect(this);
+        }
         setContentView(R.layout.webview_settings);
         if (Build.VERSION.SDK_INT >= 28) {
             findViewById(R.id.settings_heading).setAccessibilityHeading(true);
@@ -75,11 +78,17 @@ public final class WebViewSettingsActivity extends Activity {
                     case APPLIED:
                         message = R.string.provider_applied;
                         break;
+                    case APPLIED_LOCALLY:
+                        message = R.string.provider_applied_locally;
+                        break;
                     case CLEARED:
                         message = R.string.selection_cleared;
                         break;
                     case SAVED_FOR_LATER:
                         message = R.string.provider_pending;
+                        break;
+                    case SAVED_LOCALLY:
+                        message = R.string.selection_saved_locally;
                         break;
                     default:
                         message = R.string.selection_save_failed;

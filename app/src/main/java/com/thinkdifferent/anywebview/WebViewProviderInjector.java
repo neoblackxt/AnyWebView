@@ -1,15 +1,12 @@
 package com.thinkdifferent.anywebview;
 
 import android.annotation.SuppressLint;
-import android.content.BroadcastReceiver;
 import android.content.Context;
-import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
-import android.os.Build;
+import android.provider.Settings;
 import android.util.Base64;
 
 import java.io.ByteArrayInputStream;
@@ -27,8 +24,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
  * Framework-agnostic core of the module: given the WebViewProviderInfo[] returned by
@@ -50,9 +45,8 @@ public final class WebViewProviderInjector {
     private Class<?> classWebViewProviderInfo;
     private Field providerPackageNameField;
     private Object extraProviders;
-    private boolean bootRestoreRegistered;
-    private final ExecutorService selectionWorker = Executors.newSingleThreadExecutor(
-            task -> new Thread(task, "AnyWebViewSelection"));
+    private volatile Object webViewService;
+    private static final int PHASE_BOOT_COMPLETED = 1000;
     /**
      * Replacements for stock entries whose installed package is signed differently than the ROM
      * config declares, keyed by package name. Filled by the same pass that computes
@@ -220,72 +214,92 @@ public final class WebViewProviderInjector {
         }
     }
 
-    /** Register a boot fallback for ROMs that inline WebView preparation. */
-    synchronized void registerBootRestore(Object service, ClassLoader classLoader) {
-        if (bootRestoreRegistered) {
+    void onWebViewServiceStarted(Object service) {
+        webViewService = service;
+    }
+
+    @SuppressLint("PrivateApi")
+    static Method findBootPhaseMethod(ClassLoader classLoader) throws ReflectiveOperationException {
+        Class<?> manager = classLoader.loadClass("com.android.server.SystemServiceManager");
+        for (Method method : manager.getDeclaredMethods()) {
+            Class<?>[] parameters = method.getParameterTypes();
+            // Older releases take just the phase. Newer releases take a logger first.
+            if ("startBootPhase".equals(method.getName()) && parameters.length > 0
+                    && parameters[parameters.length - 1] == int.class) {
+                return method;
+            }
+        }
+        throw new NoSuchMethodException("SystemServiceManager.startBootPhase");
+    }
+
+    void onBootPhase(int phase, ClassLoader classLoader) {
+        Object service = webViewService;
+        if (phase != PHASE_BOOT_COMPLETED || service == null) {
             return;
         }
-        try {
-            Context serviceContext = (Context) service.getClass().getMethod("getContext")
-                    .invoke(service);
-            IntentFilter boot = new IntentFilter(Intent.ACTION_LOCKED_BOOT_COMPLETED);
-            boot.addAction(Intent.ACTION_BOOT_COMPLETED);
-            BroadcastReceiver receiver = new BroadcastReceiver() {
-                @Override
-                public void onReceive(Context context, Intent intent) {
-                    if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
-                        serviceContext.unregisterReceiver(this);
-                    }
-                    selectionWorker.execute(() -> restoreSelection(context, service, classLoader));
-                }
-            };
-            if (Build.VERSION.SDK_INT >= 33) {
-                serviceContext.registerReceiver(receiver, boot, Context.RECEIVER_EXPORTED);
-            } else {
-                serviceContext.registerReceiver(receiver, boot);
-            }
-            bootRestoreRegistered = true;
-        } catch (Throwable t) {
-            logger.e(via + ": could not register WebView selection restoration", t);
-        }
+        webViewService = null;
+        // The preference lives in the companion app. Read it off the system boot thread.
+        new Thread(() -> restoreSelection(service, classLoader), "AnyWebViewSelection").start();
     }
 
-    void onWebViewPrepared(Object service, ClassLoader classLoader) {
-        registerBootRestore(service, classLoader);
-        Context context = findSystemContext(null, classLoader);
-        if (context != null) {
-            selectionWorker.execute(() -> restoreSelection(context, service, classLoader));
-        }
-    }
-
-    private void restoreSelection(Context context, Object service, ClassLoader classLoader) {
+    private void restoreSelection(Object service, ClassLoader classLoader) {
         try {
-            String selected = WebViewSelection.readFromApp(context);
-            if (selected == null || !isEnabledProvider(context.getPackageManager(), selected)) {
+            Context context = (Context) service.getClass().getMethod("getContext").invoke(service);
+            String selected = WebViewSelection.readForLegacyHook(context);
+            if (selected == null) {
                 return;
             }
             Object impl = getField(service, "mImpl");
-            Object valid = getValidPackages(impl, classLoader);
-            for (int i = 0; i < Array.getLength(valid); i++) {
-                Object provider = Array.get(valid, i);
-                if (!selected.equals(provider.getClass().getField("packageName").get(provider))) {
-                    continue;
-                }
-                // Recheck the preference in case the user cleared it during validation.
-                if (selected.equals(WebViewSelection.readFromApp(context))) {
-                    if (selected.equals(changeProvider(impl, selected))) {
-                        logger.d(via + ": restored preferred WebView " + selected);
-                    } else {
-                        logger.w(via + ": Android could not switch to " + selected);
-                    }
-                }
+            // Recheck the preference in case the user cleared it during validation.
+            if (!canSelectProvider(context, impl, classLoader, selected)
+                    || !selected.equals(WebViewSelection.readForLegacyHook(context))) {
                 return;
             }
-        } catch (PackageManager.NameNotFoundException missing) {
-            // The saved package is unavailable at startup. Android keeps its fallback.
+            if (selected.equals(changeProvider(impl, selected))) {
+                logger.d(via + ": restored preferred WebView " + selected);
+            } else {
+                logger.w(via + ": Android could not switch to " + selected);
+            }
         } catch (Throwable t) {
             logger.e(via + ": could not restore WebView selection", t);
         }
+    }
+
+    /** Let Android's own startup selection apply the choice once system settings are available. */
+    void useStartupSelection(Object service, Object impl, ClassLoader classLoader,
+                             String selected) {
+        try {
+            Context context = (Context) service.getClass().getMethod("getContext").invoke(service);
+            if (canSelectProvider(context, impl, classLoader, selected)
+                    && Settings.Global.putString(context.getContentResolver(), "webview_provider",
+                            selected)) {
+                logger.d(via + ": supplied preferred WebView at startup: " + selected);
+            }
+        } catch (Throwable e) {
+            logger.e(via + ": could not supply the saved WebView choice at startup", e);
+        }
+    }
+
+    private static boolean canSelectProvider(Context context, Object impl, ClassLoader classLoader,
+                                             String selected) throws ReflectiveOperationException {
+        ApplicationInfo info;
+        try {
+            info = context.getPackageManager().getApplicationInfo(selected,
+                    PackageManager.GET_META_DATA);
+        } catch (PackageManager.NameNotFoundException missing) {
+            return false;
+        }
+        if (!info.enabled || !WebViewPackages.isProvider(info)) {
+            return false;
+        }
+        Object valid = getValidPackages(impl, classLoader);
+        for (int i = 0; i < Array.getLength(valid); i++) {
+            Object provider = Array.get(valid, i);
+            if (selected.equals(provider.getClass().getField("packageName").get(provider))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @SuppressLint("PrivateApi")
@@ -322,13 +336,7 @@ public final class WebViewProviderInjector {
         return result instanceof PackageInfo ? ((PackageInfo) result).packageName : (String) result;
     }
 
-    private static boolean isEnabledProvider(PackageManager pm, String packageName)
-            throws PackageManager.NameNotFoundException {
-        ApplicationInfo info = pm.getApplicationInfo(packageName, PackageManager.GET_META_DATA);
-        return info.enabled && WebViewPackages.isProvider(info);
-    }
-
-    private static Object getField(Object receiver, String name) throws ReflectiveOperationException {
+    static Object getField(Object receiver, String name) throws ReflectiveOperationException {
         Field field = receiver.getClass().getDeclaredField(name);
         field.setAccessible(true);
         return field.get(receiver);

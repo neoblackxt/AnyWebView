@@ -6,12 +6,20 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
+    <!-- The service provider is disabled below API 26. Legacy hooks remain available. -->
+    <uses-sdk tools:overrideLibrary="io.github.libxposed.service,io.github.libxposed.service.interfaces" />
+
     <application
         android:allowBackup="true"
         android:description="@string/description"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true">
+        <provider
+            android:name="io.github.libxposed.service.XposedProvider"
+            android:authorities="${applicationId}.XposedService"
+            android:enabled="@bool/modern_xposed_supported"
+            android:permission="android.permission.WRITE_SECURE_SETTINGS" />
         <provider
             android:name=".WebViewSelectionProvider"
             android:authorities="${applicationId}.selection"

@@ -98,21 +98,24 @@ public class AnyWebView extends BaseXposedHookLoadPackage {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     if (!param.hasThrowable()) {
-                        injector.registerBootRestore(param.thisObject, classLoader);
+                        injector.onWebViewServiceStarted(param.thisObject);
                     }
                 }
             });
         }
-        Method prepare = findMethodExact(serviceClass, "prepareWebViewInSystemServer");
-        if (prepare != null) {
-            hookMethod(prepare, new XC_MethodHook() {
+        try {
+            Method bootPhase = WebViewProviderInjector.findBootPhaseMethod(classLoader);
+            int phaseIndex = bootPhase.getParameterTypes().length - 1;
+            hookMethod(bootPhase, new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     if (!param.hasThrowable()) {
-                        injector.onWebViewPrepared(param.thisObject, classLoader);
+                        injector.onBootPhase((int) param.args[phaseIndex], classLoader);
                     }
                 }
             });
+        } catch (ReflectiveOperationException e) {
+            LOGGER.e(VIA + ": could not hook WebView selection restoration", e);
         }
     }
 
