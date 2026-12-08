@@ -6,6 +6,7 @@ import android.util.Log;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
@@ -58,6 +59,7 @@ public class AnyWebViewModule extends XposedModule {
     @Override
     public void onSystemServerStarting(XposedModuleInterface.SystemServerStartingParam param) {
         final ClassLoader classLoader = param.getClassLoader();
+        String selected = readStartupSelection();
         try {
             logger.d(VIA + ": entry point loaded (framework=" + getFrameworkName()
                     + " " + getFrameworkVersion() + ", api=" + getApiVersion() + ")");
@@ -68,6 +70,7 @@ public class AnyWebViewModule extends XposedModule {
                 getWebViewPackages = classSystemImpl.getDeclaredMethod("getWebViewPackages");
             } catch (NoSuchMethodException missingGetter) {
                 hookProviderFieldAfterConstruction(classSystemImpl, classLoader);
+                hookServiceStartup(classLoader, true, selected);
                 return;
             }
             logger.d(VIA + ": hooking getWebViewPackages");
@@ -80,9 +83,67 @@ public class AnyWebViewModule extends XposedModule {
                     return merged != null ? merged : stockProviders;
                 }
             });
+            hookServiceStartup(classLoader, false, selected);
         } catch (Throwable t) {
             logger.e(VIA + ": failed to hook SystemImpl", t);
         }
+    }
+
+    private String readStartupSelection() {
+        try {
+            return getRemotePreferences(WebViewSelection.GROUP)
+                    .getString(WebViewSelection.KEY, null);
+        } catch (RuntimeException e) {
+            logger.e(VIA + ": could not read the saved WebView choice", e);
+            return null;
+        }
+    }
+
+    @SuppressLint("NewApi")
+    private void hookServiceStartup(ClassLoader classLoader, boolean usesProviderField,
+                                    String selected) throws ReflectiveOperationException {
+        if (!usesProviderField && (selected == null || selected.isEmpty())) {
+            return;
+        }
+        Class<?> service = classLoader.loadClass("com.android.server.webkit.WebViewUpdateService");
+        Method onStart = service.getDeclaredMethod("onStart");
+        hook(onStart).intercept(chain -> {
+            Object webViewService = chain.getThisObject();
+            if (usesProviderField) {
+                // Samsung can initialize the field after the SystemImpl constructor returns.
+                injector.appendToService(webViewService, classLoader);
+            }
+            if (selected != null && !selected.isEmpty()) {
+                try {
+                    hookInitialProviderChoice(webViewService, classLoader, selected);
+                } catch (Throwable e) {
+                    logger.e(VIA + ": could not hook the initial WebView choice", e);
+                }
+            }
+            return chain.proceed();
+        });
+    }
+
+    @SuppressLint("NewApi")
+    private void hookInitialProviderChoice(Object service, ClassLoader classLoader, String selected)
+            throws ReflectiveOperationException {
+        Object impl = WebViewProviderInjector.getField(service, "mImpl");
+        Object target = impl;
+        Method findPreferred;
+        try {
+            findPreferred = target.getClass().getDeclaredMethod("findPreferredWebViewPackage");
+        } catch (NoSuchMethodException olderAndroid) {
+            target = WebViewProviderInjector.getField(impl, "mWebViewUpdater");
+            findPreferred = target.getClass().getDeclaredMethod("findPreferredWebViewPackage");
+        }
+        Object updater = target;
+        AtomicBoolean pending = new AtomicBoolean(true);
+        hook(findPreferred).intercept(chain -> {
+            if (chain.getThisObject() == updater && pending.compareAndSet(true, false)) {
+                injector.useStartupSelection(service, impl, classLoader, selected);
+            }
+            return chain.proceed();
+        });
     }
 
     /**
@@ -114,17 +175,5 @@ public class AnyWebViewModule extends XposedModule {
                 }
             });
         }
-        // Samsung Android 17 also inlines SystemImpl's initialization into the service
-        // constructor. Its empty constructor returns before the provider field is assigned.
-        Method onStart = classLoader.loadClass("com.android.server.webkit.WebViewUpdateService")
-                .getDeclaredMethod("onStart");
-        hook(onStart).intercept(new XposedInterface.Hooker() {
-            @Override
-            public Object intercept(XposedInterface.Chain chain) throws Throwable {
-                injector.appendToService(chain.getThisObject(), classLoader);
-                return chain.proceed();
-            }
-        });
-        logger.d(VIA + ": hooked WebViewUpdateService.onStart before provider registration");
     }
 }

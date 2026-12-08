@@ -62,6 +62,7 @@ public class AnyWebView extends BaseXposedHookLoadPackage {
         Method getWebViewPackages = findMethodExact(classSystemImpl, "getWebViewPackages");
         if (getWebViewPackages == null) {
             hookProviderFieldAfterConstruction(classSystemImpl, classLoader);
+            hookServiceStartup(classLoader, true);
             return;
         }
         log(VIA + ": hooking getWebViewPackages");
@@ -75,6 +76,47 @@ public class AnyWebView extends BaseXposedHookLoadPackage {
                 }
             }
         });
+        hookServiceStartup(classLoader, false);
+    }
+
+    private void hookServiceStartup(ClassLoader classLoader, boolean usesProviderField) {
+        Class<?> serviceClass = findClass("com.android.server.webkit.WebViewUpdateService",
+                classLoader);
+        if (serviceClass == null) {
+            return;
+        }
+        Method onStart = findMethodExact(serviceClass, "onStart");
+        if (onStart != null) {
+            hookMethod(onStart, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (usesProviderField) {
+                        injector.appendToService(param.thisObject, classLoader);
+                    }
+                }
+
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (!param.hasThrowable()) {
+                        injector.onWebViewServiceStarted(param.thisObject);
+                    }
+                }
+            });
+        }
+        try {
+            Method bootPhase = WebViewProviderInjector.findBootPhaseMethod(classLoader);
+            int phaseIndex = bootPhase.getParameterTypes().length - 1;
+            hookMethod(bootPhase, new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (!param.hasThrowable()) {
+                        injector.onBootPhase((int) param.args[phaseIndex], classLoader);
+                    }
+                }
+            });
+        } catch (ReflectiveOperationException e) {
+            LOGGER.e(VIA + ": could not hook WebView selection restoration", e);
+        }
     }
 
     /**
@@ -98,19 +140,6 @@ public class AnyWebView extends BaseXposedHookLoadPackage {
                 injector.appendToField(param.thisObject, providerField, classLoader);
             }
         });
-        Class<?> serviceClass = findClass("com.android.server.webkit.WebViewUpdateService",
-                classLoader);
-        if (serviceClass != null) {
-            Method onStart = findMethodExact(serviceClass, "onStart");
-            if (onStart != null) {
-                hookMethod(onStart, new XC_MethodHook() {
-                    @Override
-                    protected void beforeHookedMethod(MethodHookParam param) {
-                        injector.appendToService(param.thisObject, classLoader);
-                    }
-                });
-            }
-        }
     }
 
     @Override

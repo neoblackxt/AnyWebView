@@ -1,10 +1,12 @@
 package com.thinkdifferent.anywebview;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
-import android.os.Bundle;
+import android.provider.Settings;
 import android.util.Base64;
 
 import java.io.ByteArrayInputStream;
@@ -12,6 +14,7 @@ import java.io.InputStream;
 import java.lang.reflect.Array;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
@@ -34,8 +37,6 @@ import java.util.Set;
  */
 public final class WebViewProviderInjector {
 
-    private static final String WEBVIEW_LIBRARY_META_DATA = "com.android.webview.WebViewLibrary";
-
     /** Which entry point owns this instance, for log attribution. */
     private final String via;
     /** Framework-appropriate log sink, supplied by the entry point. */
@@ -44,10 +45,12 @@ public final class WebViewProviderInjector {
     private Class<?> classWebViewProviderInfo;
     private Field providerPackageNameField;
     private Object extraProviders;
+    private volatile Object webViewService;
+    private static final int PHASE_BOOT_COMPLETED = 1000;
     /**
      * Replacements for stock entries whose installed package is signed differently than the ROM
      * config declares, keyed by package name. Filled by the same pass that computes
-     * extraProviders, so it shares that result's compute-once cache.
+     * extraProviders, so it shares that result's cache.
      */
     private Map<String, Object> stockSignatureOverrides;
 
@@ -66,7 +69,7 @@ public final class WebViewProviderInjector {
      * @param systemImpl  the SystemImpl instance the hooked call was made on
      * @param classLoader the system_server class loader
      */
-    public Object appendTo(Object systemImpl, Object stockProviders, ClassLoader classLoader) {
+    public synchronized Object appendTo(Object systemImpl, Object stockProviders, ClassLoader classLoader) {
         try {
             if (stockProviders == null) {
                 return null;
@@ -75,7 +78,7 @@ public final class WebViewProviderInjector {
 
             // getWebViewPackages() is called repeatedly (provider selection, package-change
             // handling, shell commands). Enumerating every installed package on each call would
-            // run a full PackageManager sweep in system_server, so this is computed once.
+            // run a full PackageManager sweep in system_server, so the result is cached.
             if (extraProviders == null) {
                 Context context = findSystemContext(systemImpl, classLoader);
                 if (context == null) {
@@ -185,7 +188,7 @@ public final class WebViewProviderInjector {
      * merges the stock array currently in the field and writes the result back, so subsequent
      * direct readers of the field observe the appended providers.
      */
-    public void appendToField(Object systemImpl, Field providerPackagesField,
+    public synchronized void appendToField(Object systemImpl, Field providerPackagesField,
                               ClassLoader classLoader) {
         try {
             Object merged = appendTo(systemImpl, providerPackagesField.get(systemImpl),
@@ -201,12 +204,7 @@ public final class WebViewProviderInjector {
     /** Handles ROMs that initialize SystemImpl's fields outside its own constructor. */
     public void appendToService(Object service, ClassLoader classLoader) {
         try {
-            Field implField = service.getClass().getDeclaredField("mImpl");
-            implField.setAccessible(true);
-            Object impl = implField.get(service);
-            Field systemField = impl.getClass().getDeclaredField("mSystemInterface");
-            systemField.setAccessible(true);
-            Object systemImpl = systemField.get(impl);
+            Object systemImpl = getField(getField(service, "mImpl"), "mSystemInterface");
             Field providers = findProviderPackagesField(systemImpl.getClass(), classLoader);
             if (providers != null) {
                 appendToField(systemImpl, providers, classLoader);
@@ -214,6 +212,134 @@ public final class WebViewProviderInjector {
         } catch (Throwable t) {
             logger.e(via + ": failed to append providers at WebView service startup", t);
         }
+    }
+
+    void onWebViewServiceStarted(Object service) {
+        webViewService = service;
+    }
+
+    @SuppressLint("PrivateApi")
+    static Method findBootPhaseMethod(ClassLoader classLoader) throws ReflectiveOperationException {
+        Class<?> manager = classLoader.loadClass("com.android.server.SystemServiceManager");
+        for (Method method : manager.getDeclaredMethods()) {
+            Class<?>[] parameters = method.getParameterTypes();
+            // Older releases take just the phase. Newer releases take a logger first.
+            if ("startBootPhase".equals(method.getName()) && parameters.length > 0
+                    && parameters[parameters.length - 1] == int.class) {
+                return method;
+            }
+        }
+        throw new NoSuchMethodException("SystemServiceManager.startBootPhase");
+    }
+
+    void onBootPhase(int phase, ClassLoader classLoader) {
+        Object service = webViewService;
+        if (phase != PHASE_BOOT_COMPLETED || service == null) {
+            return;
+        }
+        webViewService = null;
+        // The preference lives in the companion app. Read it off the system boot thread.
+        new Thread(() -> restoreSelection(service, classLoader), "AnyWebViewSelection").start();
+    }
+
+    private void restoreSelection(Object service, ClassLoader classLoader) {
+        try {
+            Context context = (Context) service.getClass().getMethod("getContext").invoke(service);
+            String selected = WebViewSelection.readForLegacyHook(context);
+            if (selected == null) {
+                return;
+            }
+            Object impl = getField(service, "mImpl");
+            // Recheck the preference in case the user cleared it during validation.
+            if (!canSelectProvider(context, impl, classLoader, selected)
+                    || !selected.equals(WebViewSelection.readForLegacyHook(context))) {
+                return;
+            }
+            if (selected.equals(changeProvider(impl, selected))) {
+                logger.d(via + ": restored preferred WebView " + selected);
+            } else {
+                logger.w(via + ": Android could not switch to " + selected);
+            }
+        } catch (Throwable t) {
+            logger.e(via + ": could not restore WebView selection", t);
+        }
+    }
+
+    /** Let Android's own startup selection apply the choice once system settings are available. */
+    void useStartupSelection(Object service, Object impl, ClassLoader classLoader,
+                             String selected) {
+        try {
+            Context context = (Context) service.getClass().getMethod("getContext").invoke(service);
+            if (canSelectProvider(context, impl, classLoader, selected)
+                    && Settings.Global.putString(context.getContentResolver(), "webview_provider",
+                            selected)) {
+                logger.d(via + ": supplied preferred WebView at startup: " + selected);
+            }
+        } catch (Throwable e) {
+            logger.e(via + ": could not supply the saved WebView choice at startup", e);
+        }
+    }
+
+    private static boolean canSelectProvider(Context context, Object impl, ClassLoader classLoader,
+                                             String selected) throws ReflectiveOperationException {
+        ApplicationInfo info;
+        try {
+            info = context.getPackageManager().getApplicationInfo(selected,
+                    PackageManager.GET_META_DATA);
+        } catch (PackageManager.NameNotFoundException missing) {
+            return false;
+        }
+        if (!info.enabled || !WebViewPackages.isProvider(info)) {
+            return false;
+        }
+        Object valid = getValidPackages(impl, classLoader);
+        for (int i = 0; i < Array.getLength(valid); i++) {
+            Object provider = Array.get(valid, i);
+            if (selected.equals(provider.getClass().getField("packageName").get(provider))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @SuppressLint("PrivateApi")
+    private static Object getValidPackages(Object impl, ClassLoader classLoader)
+            throws ReflectiveOperationException {
+        Object target = impl;
+        Method method;
+        try {
+            method = impl.getClass().getMethod("getValidWebViewPackages");
+        } catch (NoSuchMethodException inlined) {
+            // Samsung folds this into the published Binder's read-only method.
+            Class<?> manager = classLoader.loadClass("android.os.ServiceManager");
+            target = manager.getMethod("getService", String.class).invoke(null, "webviewupdate");
+            if (target == null) {
+                throw new IllegalStateException("WebView update service is not published");
+            }
+            method = target.getClass().getMethod("getValidWebViewPackages");
+        }
+        method.setAccessible(true);
+        return method.invoke(target);
+    }
+
+    private static String changeProvider(Object impl, String selected)
+            throws ReflectiveOperationException {
+        Method method;
+        try {
+            method = impl.getClass().getMethod("changeProviderAndSetting", String.class);
+        } catch (NoSuchMethodException inlined) {
+            // This is the same update method Samsung calls from its Binder entry point.
+            method = impl.getClass().getDeclaredMethod("updateCurrentWebViewPackage", String.class);
+        }
+        method.setAccessible(true);
+        Object result = method.invoke(impl, selected);
+        return result instanceof PackageInfo ? ((PackageInfo) result).packageName : (String) result;
+    }
+
+    static Object getField(Object receiver, String name) throws ReflectiveOperationException {
+        Field field = receiver.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(receiver);
     }
 
     /**
@@ -297,15 +423,7 @@ public final class WebViewProviderInjector {
 
         List<Object> extras = new ArrayList<>();
         for (PackageInfo packageInfo : installedPackageInfoList) {
-            if (packageInfo.applicationInfo == null) {
-                continue;
-            }
-            Bundle metaData = packageInfo.applicationInfo.metaData;
-            if (metaData == null) {
-                continue;
-            }
-            String awLib = metaData.getString(WEBVIEW_LIBRARY_META_DATA);
-            if (awLib == null || awLib.isEmpty()) {
+            if (!WebViewPackages.isProvider(packageInfo.applicationInfo)) {
                 continue;
             }
             Object stockEntry = stockEntries.get(packageInfo.packageName);

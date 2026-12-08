@@ -1,4 +1,21 @@
 <resources>
     <string name="app_name">AnyWebView</string>
     <string name="description">Any WebView is OK!</string>
+    <string name="webview_packages">Installed WebView packages</string>
+    <string name="selection_description">Choose a WebView to remember after reboot. With root access, AnyWebView also tries to switch immediately. Reset clears the saved choice.</string>
+    <string name="loading_packages">Loading WebView packages…</string>
+    <string name="no_packages">No installed WebView packages found.</string>
+    <string name="package_load_error">Could not load WebView packages. Reopen this screen to retry.</string>
+    <string name="provider_row">%1$s\n%2$s\nVersion %3$s</string>
+    <string name="unknown_version">unknown</string>
+    <string name="disabled_provider_row">%1$s\nDisabled</string>
+    <string name="reset_selection">Reset selection</string>
+    <string name="saved_selection">Saved choice: %1$s</string>
+    <string name="no_saved_selection">No saved choice</string>
+    <string name="provider_applied">WebView switched and choice saved.</string>
+    <string name="selection_cleared">Saved choice cleared.</string>
+    <string name="provider_pending">Choice saved. AnyWebView will try again when the module next loads.</string>
+    <string name="selection_save_failed">Could not save the choice. Try again.</string>
+    <string name="selection_saved_locally">Saved on this device. AnyWebView will sync when it connects to Xposed.</string>
+    <string name="provider_applied_locally">WebView switched. AnyWebView will sync the choice when it connects to Xposed.</string>
 </resources>
