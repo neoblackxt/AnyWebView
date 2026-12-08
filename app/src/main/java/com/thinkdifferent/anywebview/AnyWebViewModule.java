@@ -68,6 +68,7 @@ public class AnyWebViewModule extends XposedModule {
                 getWebViewPackages = classSystemImpl.getDeclaredMethod("getWebViewPackages");
             } catch (NoSuchMethodException missingGetter) {
                 hookProviderFieldAfterConstruction(classSystemImpl, classLoader);
+                hookServiceStartup(classLoader, true);
                 return;
             }
             logger.d(VIA + ": hooking getWebViewPackages");
@@ -80,9 +81,37 @@ public class AnyWebViewModule extends XposedModule {
                     return merged != null ? merged : stockProviders;
                 }
             });
+            hookServiceStartup(classLoader, false);
         } catch (Throwable t) {
             logger.e(VIA + ": failed to hook SystemImpl", t);
         }
+    }
+
+    @SuppressLint("NewApi")
+    private void hookServiceStartup(ClassLoader classLoader, boolean usesProviderField)
+            throws ReflectiveOperationException {
+        Class<?> service = classLoader.loadClass("com.android.server.webkit.WebViewUpdateService");
+        Method onStart = service.getDeclaredMethod("onStart");
+        hook(onStart).intercept(chain -> {
+            if (usesProviderField) {
+                // Samsung can initialize the field after the SystemImpl constructor returns.
+                injector.appendToService(chain.getThisObject(), classLoader);
+            }
+            Object result = chain.proceed();
+            injector.watchSelection(chain.getThisObject(), classLoader, usesProviderField);
+            return result;
+        });
+        Method prepare;
+        try {
+            prepare = service.getDeclaredMethod("prepareWebViewInSystemServer");
+        } catch (NoSuchMethodException inlined) {
+            return; // The receivers registered in onStart handle Samsung's boot.
+        }
+        hook(prepare).intercept(chain -> {
+            Object result = chain.proceed();
+            injector.onWebViewPrepared(chain.getThisObject(), classLoader, usesProviderField);
+            return result;
+        });
     }
 
     /**
@@ -114,17 +143,5 @@ public class AnyWebViewModule extends XposedModule {
                 }
             });
         }
-        // Samsung Android 17 also inlines SystemImpl's initialization into the service
-        // constructor. Its empty constructor returns before the provider field is assigned.
-        Method onStart = classLoader.loadClass("com.android.server.webkit.WebViewUpdateService")
-                .getDeclaredMethod("onStart");
-        hook(onStart).intercept(new XposedInterface.Hooker() {
-            @Override
-            public Object intercept(XposedInterface.Chain chain) throws Throwable {
-                injector.appendToService(chain.getThisObject(), classLoader);
-                return chain.proceed();
-            }
-        });
-        logger.d(VIA + ": hooked WebViewUpdateService.onStart before provider registration");
     }
 }

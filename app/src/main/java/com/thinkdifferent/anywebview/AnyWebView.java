@@ -62,6 +62,7 @@ public class AnyWebView extends BaseXposedHookLoadPackage {
         Method getWebViewPackages = findMethodExact(classSystemImpl, "getWebViewPackages");
         if (getWebViewPackages == null) {
             hookProviderFieldAfterConstruction(classSystemImpl, classLoader);
+            hookServiceStartup(classLoader, true);
             return;
         }
         log(VIA + ": hooking getWebViewPackages");
@@ -75,6 +76,44 @@ public class AnyWebView extends BaseXposedHookLoadPackage {
                 }
             }
         });
+        hookServiceStartup(classLoader, false);
+    }
+
+    private void hookServiceStartup(ClassLoader classLoader, boolean usesProviderField) {
+        Class<?> serviceClass = findClass("com.android.server.webkit.WebViewUpdateService",
+                classLoader);
+        if (serviceClass == null) {
+            return;
+        }
+        Method onStart = findMethodExact(serviceClass, "onStart");
+        if (onStart != null) {
+            hookMethod(onStart, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (usesProviderField) {
+                        injector.appendToService(param.thisObject, classLoader);
+                    }
+                }
+
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (!param.hasThrowable()) {
+                        injector.watchSelection(param.thisObject, classLoader, usesProviderField);
+                    }
+                }
+            });
+        }
+        Method prepare = findMethodExact(serviceClass, "prepareWebViewInSystemServer");
+        if (prepare != null) {
+            hookMethod(prepare, new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (!param.hasThrowable()) {
+                        injector.onWebViewPrepared(param.thisObject, classLoader, usesProviderField);
+                    }
+                }
+            });
+        }
     }
 
     /**
@@ -98,19 +137,6 @@ public class AnyWebView extends BaseXposedHookLoadPackage {
                 injector.appendToField(param.thisObject, providerField, classLoader);
             }
         });
-        Class<?> serviceClass = findClass("com.android.server.webkit.WebViewUpdateService",
-                classLoader);
-        if (serviceClass != null) {
-            Method onStart = findMethodExact(serviceClass, "onStart");
-            if (onStart != null) {
-                hookMethod(onStart, new XC_MethodHook() {
-                    @Override
-                    protected void beforeHookedMethod(MethodHookParam param) {
-                        injector.appendToService(param.thisObject, classLoader);
-                    }
-                });
-            }
-        }
     }
 
     @Override
