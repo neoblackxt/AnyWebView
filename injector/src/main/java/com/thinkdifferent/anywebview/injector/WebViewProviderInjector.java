@@ -27,7 +27,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -51,8 +50,7 @@ public final class WebViewProviderInjector {
     private Class<?> classWebViewProviderInfo;
     private Field providerPackageNameField;
     private Object extraProviders;
-    private final Map<Object, Object> originalProviderFields = new WeakHashMap<>();
-    private boolean watchingProvider;
+    private boolean bootRestoreRegistered;
     private final ExecutorService selectionWorker = Executors.newSingleThreadExecutor(
             task -> new Thread(task, "AnyWebViewSelection"));
     /**
@@ -199,10 +197,9 @@ public final class WebViewProviderInjector {
     public synchronized void appendToField(Object systemImpl, Field providerPackagesField,
                               ClassLoader classLoader) {
         try {
-            Object stock = providerPackagesField.get(systemImpl);
-            Object merged = appendTo(systemImpl, stock, classLoader);
+            Object merged = appendTo(systemImpl, providerPackagesField.get(systemImpl),
+                    classLoader);
             if (merged != null) {
-                originalProviderFields.putIfAbsent(systemImpl, stock);
                 providerPackagesField.set(systemImpl, merged);
             }
         } catch (Throwable t) {
@@ -223,81 +220,58 @@ public final class WebViewProviderInjector {
         }
     }
 
-    /** Register at service startup, including ROMs that inline WebView preparation. */
-    void watchSelection(Object service, ClassLoader classLoader, boolean usesProviderField) {
+    /** Register a boot fallback for ROMs that inline WebView preparation. */
+    synchronized void registerBootRestore(Object service, ClassLoader classLoader) {
+        if (bootRestoreRegistered) {
+            return;
+        }
         try {
-            Context context = (Context) service.getClass().getMethod("getContext").invoke(service);
-            synchronized (this) {
-                if (!watchingProvider) {
-                    IntentFilter filter = new IntentFilter();
-                    filter.addAction(Intent.ACTION_PACKAGE_ADDED);
-                    filter.addAction(Intent.ACTION_PACKAGE_REPLACED);
-                    filter.addAction(Intent.ACTION_PACKAGE_CHANGED);
-                    filter.addDataScheme("package");
-                    BroadcastReceiver receiver = new BroadcastReceiver() {
-                        @Override
-                        public void onReceive(Context context, Intent intent) {
-                            String changed = intent.getData() == null ? null
-                                    : intent.getData().getSchemeSpecificPart();
-                            selectionWorker.execute(() -> reapplySelection(context, service,
-                                    classLoader, usesProviderField, changed));
-                        }
-                    };
-                    registerReceiver(context, receiver, filter);
-                    // The boot broadcasts arrive after WebView preparation and app startup.
-                    IntentFilter boot = new IntentFilter(Intent.ACTION_LOCKED_BOOT_COMPLETED);
-                    boot.addAction(Intent.ACTION_BOOT_COMPLETED);
-                    registerReceiver(context, receiver, boot);
-                    watchingProvider = true;
+            Context serviceContext = (Context) service.getClass().getMethod("getContext")
+                    .invoke(service);
+            IntentFilter boot = new IntentFilter(Intent.ACTION_LOCKED_BOOT_COMPLETED);
+            boot.addAction(Intent.ACTION_BOOT_COMPLETED);
+            BroadcastReceiver receiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
+                        serviceContext.unregisterReceiver(this);
+                    }
+                    selectionWorker.execute(() -> restoreSelection(context, service, classLoader));
                 }
+            };
+            if (Build.VERSION.SDK_INT >= 33) {
+                serviceContext.registerReceiver(receiver, boot, Context.RECEIVER_EXPORTED);
+            } else {
+                serviceContext.registerReceiver(receiver, boot);
             }
+            bootRestoreRegistered = true;
         } catch (Throwable t) {
-            logger.e(via + ": could not start WebView selection restoration", t);
+            logger.e(via + ": could not register WebView selection restoration", t);
         }
     }
 
-    void onWebViewPrepared(Object service, ClassLoader classLoader, boolean usesProviderField) {
-        watchSelection(service, classLoader, usesProviderField);
+    void onWebViewPrepared(Object service, ClassLoader classLoader) {
+        registerBootRestore(service, classLoader);
         Context context = findSystemContext(null, classLoader);
         if (context != null) {
-            selectionWorker.execute(() -> reapplySelection(context, service, classLoader,
-                    usesProviderField, null));
+            selectionWorker.execute(() -> restoreSelection(context, service, classLoader));
         }
     }
 
-    private static void registerReceiver(Context context, BroadcastReceiver receiver,
-                                         IntentFilter filter) {
-        if (Build.VERSION.SDK_INT >= 33) {
-            context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
-        } else {
-            context.registerReceiver(receiver, filter);
-        }
-    }
-
-    private void reapplySelection(Context context, Object service, ClassLoader classLoader,
-                                  boolean usesProviderField, String changedPackage) {
+    private void restoreSelection(Context context, Object service, ClassLoader classLoader) {
         try {
-            PackageManager pm = context.getPackageManager();
-            // Avoid waking the app to read its preference for unrelated package broadcasts.
-            if (changedPackage != null && !isEnabledProvider(pm, changedPackage)) {
-                return;
-            }
             String selected = WebViewSelection.readFromApp(context);
-            if (selected == null || (changedPackage != null && !selected.equals(changedPackage))) {
-                return;
-            }
-            if (changedPackage == null && !isEnabledProvider(pm, selected)) {
+            if (selected == null || !isEnabledProvider(context.getPackageManager(), selected)) {
                 return;
             }
             Object impl = getField(service, "mImpl");
-            refreshProviders(impl, classLoader, usesProviderField);
             Object valid = getValidPackages(impl, classLoader);
             for (int i = 0; i < Array.getLength(valid); i++) {
                 Object provider = Array.get(valid, i);
                 if (!selected.equals(provider.getClass().getField("packageName").get(provider))) {
                     continue;
                 }
-                // Recheck the preference in case the user cleared it during the scan.
+                // Recheck the preference in case the user cleared it during validation.
                 if (selected.equals(WebViewSelection.readFromApp(context))) {
                     if (selected.equals(changeProvider(impl, selected))) {
                         logger.d(via + ": restored preferred WebView " + selected);
@@ -308,7 +282,7 @@ public final class WebViewProviderInjector {
                 return;
             }
         } catch (PackageManager.NameNotFoundException missing) {
-            // Temporary root can remove the package during reboot. Retry when it returns.
+            // The saved package is unavailable at startup. Android keeps its fallback.
         } catch (Throwable t) {
             logger.e(via + ": could not restore WebView selection", t);
         }
@@ -352,27 +326,6 @@ public final class WebViewProviderInjector {
             throws PackageManager.NameNotFoundException {
         ApplicationInfo info = pm.getApplicationInfo(packageName, PackageManager.GET_META_DATA);
         return info.enabled && WebViewPackages.isProvider(info);
-    }
-
-    private synchronized void refreshProviders(Object impl, ClassLoader classLoader,
-                                               boolean usesProviderField) throws Exception {
-        extraProviders = null;
-        if (usesProviderField) {
-            Object systemImpl = getField(impl, "mSystemInterface");
-            Field field = findProviderPackagesField(systemImpl.getClass(), classLoader);
-            if (field != null) {
-                // Rebuild from the ROM's entries so an earlier injection cannot become stock.
-                Object stock = originalProviderFields.get(systemImpl);
-                if (stock == null) {
-                    stock = field.get(systemImpl);
-                }
-                Object merged = appendTo(systemImpl, stock, classLoader);
-                if (merged != null) {
-                    originalProviderFields.putIfAbsent(systemImpl, stock);
-                }
-                field.set(systemImpl, merged != null ? merged : stock);
-            }
-        }
     }
 
     private static Object getField(Object receiver, String name) throws ReflectiveOperationException {

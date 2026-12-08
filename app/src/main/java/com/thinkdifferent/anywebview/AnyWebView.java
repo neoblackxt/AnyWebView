@@ -101,7 +101,7 @@ public class AnyWebView extends BaseXposedHookLoadPackage {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     if (!param.hasThrowable()) {
-                        injector.watchSelection(param.thisObject, classLoader, usesProviderField);
+                        injector.registerBootRestore(param.thisObject, classLoader);
                     }
                 }
             });
@@ -112,7 +112,7 @@ public class AnyWebView extends BaseXposedHookLoadPackage {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     if (!param.hasThrowable()) {
-                        injector.onWebViewPrepared(param.thisObject, classLoader, usesProviderField);
+                        injector.onWebViewPrepared(param.thisObject, classLoader);
                     }
                 }
             });

@@ -101,7 +101,7 @@ public class AnyWebViewModule extends XposedModule {
                 injector.appendToService(chain.getThisObject(), classLoader);
             }
             Object result = chain.proceed();
-            injector.watchSelection(chain.getThisObject(), classLoader, usesProviderField);
+            injector.registerBootRestore(chain.getThisObject(), classLoader);
             return result;
         });
         Method prepare;
@@ -112,7 +112,7 @@ public class AnyWebViewModule extends XposedModule {
         }
         hook(prepare).intercept(chain -> {
             Object result = chain.proceed();
-            injector.onWebViewPrepared(chain.getThisObject(), classLoader, usesProviderField);
+            injector.onWebViewPrepared(chain.getThisObject(), classLoader);
             return result;
         });
     }
