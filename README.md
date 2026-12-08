@@ -39,9 +39,9 @@ Open AnyWebView's module settings from Vector/LSPosed to see installed WebView p
 for the current Android user, including disabled providers. The list allows one selection
 and saves it without root. If the app has root access, it also tries to switch immediately.
 When the module loads again, it tries to restore the saved choice after Android prepares
-WebView. If the package is missing, Android continues using its fallback and AnyWebView retries
-when the chosen package is installed or enabled again. Reset clears the saved choice and
-leaves the currently active provider in place.
+WebView. If the package is missing, Android continues using its fallback. AnyWebView checks the
+saved choice again on the next startup. Reset clears the saved choice and leaves the currently
+active provider in place.
 There is no app launcher icon: the settings activity exposes `MAIN` with the Xposed
 `MODULE_SETTINGS` category and Android's `CATEGORY_INFO` fallback for framework managers.
 Discovery shares the injector's `WebViewLibrary` metadata check;
