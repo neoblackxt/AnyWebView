@@ -14,7 +14,7 @@ the public repository is a different, unreleased hooker-object design).
 
 These classes are referenced ONLY via `compileOnly`. The frameworks supply
 `io.github.libxposed.*` at runtime; packaging them into the module APK is explicitly rejected by
-LSPosed and breaks module loading. `SHA256SUMS` records the exact file hashes for auditing.
+LSPosed and breaks module loading. The hashes below record the exact files for auditing.
 
 ```text
 7f6849d4c1b1f733877c1a31bc27c7859e878be3ad595501f2eef881783d9ce3  io/github/libxposed/api/XposedInterface.java
