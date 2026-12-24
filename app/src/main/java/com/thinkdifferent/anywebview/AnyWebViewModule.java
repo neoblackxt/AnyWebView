@@ -3,6 +3,9 @@ package com.thinkdifferent.anywebview;
 import android.annotation.SuppressLint;
 import android.util.Log;
 
+import com.thinkdifferent.anywebview.injector.Logger;
+import com.thinkdifferent.anywebview.injector.WebViewProviderInjector;
+
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -29,8 +32,8 @@ public class AnyWebViewModule extends XposedModule {
     private static final String VIA = "libxposed";
 
     /**
-     * Routes through XposedInterface.log() rather than android.util.Log: Vector does not surface
-     * android.util.Log from libxposed modules, so the latter is silently dropped.
+     * Routes through XposedInterface.log(), the logging channel the libxposed API defines for
+     * modules.
      */
     private final Logger logger = new Logger() {
         @Override

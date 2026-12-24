@@ -57,4 +57,8 @@ dependencies {
     // merge, so the module stays installable on API 24-25 with the de.robv entry point.
     compileOnly 'de.robv.android.xposed:api:53'
     compileOnly 'io.github.libxposed:api:101.0.1'
+    // Both libxposed adapters and the de.robv adapter share the framework-agnostic injector.
+    // entry-api100's API 100 interface stubs are compileOnly there and never packaged into the APK.
+    implementation project(':injector')
+    implementation project(':entry-api100')
 }
