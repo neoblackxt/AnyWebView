@@ -1,6 +1,7 @@
 package com.thinkdifferent.anywebview.api100;
 
 import com.thinkdifferent.anywebview.injector.Logger;
+import com.thinkdifferent.anywebview.injector.StartupChoiceTarget;
 import com.thinkdifferent.anywebview.injector.WebViewProviderInjector;
 
 import java.lang.reflect.Constructor;
@@ -34,6 +35,10 @@ public class AnyWebViewApi100Module extends XposedModule {
     private static WebViewProviderInjector injector;
     private static ClassLoader classLoader;
     private static Field providerField;
+    private static AnyWebViewApi100Module self;
+    private static boolean appendFieldAtStartup;
+    private static String startupSelected;
+    private static volatile StartupChoiceTarget pendingChoice;
     private static boolean installed;
 
     public AnyWebViewApi100Module(XposedInterface base, XposedModuleInterface.ModuleLoadedParam param) {
@@ -68,8 +73,10 @@ public class AnyWebViewApi100Module extends XposedModule {
             return;
         }
         installed = true;
+        self = this;
         classLoader = param.getClassLoader();
         injector = new WebViewProviderInjector(VIA, logger);
+        final String selected = readStartupSelection();
         try {
             log(TAG + ": entry point loaded (via " + VIA + ", framework=" + getFrameworkName()
                     + " " + getFrameworkVersion() + ")");
@@ -79,40 +86,84 @@ public class AnyWebViewApi100Module extends XposedModule {
                 getWebViewPackages = classSystemImpl.getDeclaredMethod("getWebViewPackages");
             } catch (NoSuchMethodException missingGetter) {
                 hookProviderFieldAfterConstruction(classSystemImpl);
+                hookServiceStartup(true, selected);
                 return;
             }
             log(TAG + ": hooking getWebViewPackages");
             hook(getWebViewPackages, GetWebViewPackagesHooker.class);
+            hookServiceStartup(false, selected);
         } catch (Throwable t) {
             log(TAG + ": failed to hook SystemImpl", t);
         }
     }
 
-    /**
-     * Same fallback as the API 101 entry for builds without getWebViewPackages(): rewrite the
-     * provider field after SystemImpl construction, and at WebViewUpdateService.onStart() for
-     * builds that initialize the field outside the constructor.
-     */
-    private void hookProviderFieldAfterConstruction(Class<?> classSystemImpl) {
+    private String readStartupSelection() {
         try {
-            providerField = injector.findProviderPackagesField(classSystemImpl, classLoader);
-            if (providerField == null) {
-                log(TAG + ": getWebViewPackages missing and no unambiguous provider field"
-                        + " to rewrite, nothing hooked");
-                return;
-            }
-            Constructor<?>[] constructors = classSystemImpl.getDeclaredConstructors();
-            log(TAG + ": getWebViewPackages missing, hooking " + constructors.length
-                    + " SystemImpl constructor(s), rewriting " + providerField.getName());
-            for (Constructor<?> constructor : constructors) {
-                hook(constructor, SystemImplConstructorHooker.class);
-            }
-            Method onStart = classLoader.loadClass("com.android.server.webkit.WebViewUpdateService")
-                    .getDeclaredMethod("onStart");
-            hook(onStart, WebViewServiceOnStartHooker.class);
-            log(TAG + ": hooked WebViewUpdateService.onStart before provider registration");
+            String value = getRemotePreferences(WebViewProviderInjector.SELECTION_PREFS_GROUP)
+                    .getString(WebViewProviderInjector.SELECTION_PREFS_KEY, null);
+            return value != null && !value.isEmpty() ? value : null;
         } catch (Throwable t) {
-            log(TAG + ": failed to install provider fallback hooks", t);
+            log(TAG + ": could not read the saved WebView choice", t);
+            return null;
+        }
+    }
+
+    private void hookServiceStartup(boolean usesProviderField, String selected)
+            throws ReflectiveOperationException {
+        appendFieldAtStartup = usesProviderField;
+        startupSelected = selected;
+        Method onStart = classLoader.loadClass("com.android.server.webkit.WebViewUpdateService")
+                .getDeclaredMethod("onStart");
+        hook(onStart, WebViewServiceOnStartHooker.class);
+        log(TAG + ": hooked WebViewUpdateService.onStart (appendField=" + usesProviderField
+                + ", hasSavedChoice=" + (selected != null && !selected.isEmpty()) + ")");
+    }
+
+    /** Same fallback as the API 101 entry for builds without getWebViewPackages(). */
+    private void hookProviderFieldAfterConstruction(Class<?> classSystemImpl)
+            throws ReflectiveOperationException {
+        providerField = injector.findProviderPackagesField(classSystemImpl, classLoader);
+        if (providerField == null) {
+            log(TAG + ": getWebViewPackages missing and no unambiguous provider field"
+                    + " to rewrite, nothing hooked");
+            return;
+        }
+        Constructor<?>[] constructors = classSystemImpl.getDeclaredConstructors();
+        log(TAG + ": getWebViewPackages missing, hooking " + constructors.length
+                + " SystemImpl constructor(s), rewriting " + providerField.getName());
+        for (Constructor<?> constructor : constructors) {
+            hook(constructor, SystemImplConstructorHooker.class);
+        }
+    }
+
+    /** Called by WebViewServiceOnStartHooker before WebViewUpdateService.onStart() proceeds. */
+    static void onWebViewServiceOnStart(Object service) {
+        if (appendFieldAtStartup) {
+            injector.appendToService(service, classLoader);
+        }
+        String selected = startupSelected;
+        if (selected != null && !selected.isEmpty()) {
+            try {
+                StartupChoiceTarget choice = new StartupChoiceTarget(injector, service,
+                        classLoader, selected);
+                if (self != null) {
+                    self.hook(choice.method(), PreferredChoiceHooker.class);
+                    pendingChoice = choice;
+                }
+            } catch (Throwable t) {
+                pendingChoice = null;
+                if (self != null) {
+                    self.log(TAG + ": could not hook the initial WebView choice", t);
+                }
+            }
+        }
+    }
+
+    /** Called by PreferredChoiceHooker before findPreferredWebViewPackage() proceeds. */
+    static void onPreferredChoiceCall(Object thisObject) {
+        StartupChoiceTarget choice = pendingChoice;
+        if (choice != null) {
+            choice.beforeInvoke(thisObject);
         }
     }
 

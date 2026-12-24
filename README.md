@@ -42,6 +42,24 @@ Latest release compatibility:
 
 Android Framework should be selected in LSPosed.
 
+Open AnyWebView's module settings from Vector/LSPosed to see installed WebView packages
+for the current Android user, including disabled providers. The list allows one selection
+and saves it without root. If the app has root access, it also tries to switch immediately.
+When the settings app connects to libxposed, it syncs the choice to the framework. Both
+modern libxposed entry points (API >= 101 and annotation-style API 100) read it at startup
+and pass it to Android during WebView initialization. Legacy Xposed reads the app's saved
+choice later in startup. If the package is missing, Android continues using its fallback and
+AnyWebView checks the saved choice on the next startup.
+Reset clears the saved choice and leaves the currently active provider in place.
+If root is unavailable, refused, hidden, or does not finish in time, the choice is still saved
+and the screen reports that root was not granted rather than distinguishing the cause.
+There is no app launcher icon: the settings activity exposes `MAIN` with the Xposed
+`MODULE_SETTINGS` category and Android's `CATEGORY_INFO` fallback for framework managers.
+Discovery shares the injector's `WebViewLibrary` metadata check;
+`QUERY_ALL_PACKAGES` visibility allows it to find providers with arbitrary package names
+on Android 11 and later. On ROMs that separately gate app-list access, the screen prompts
+you to grant that permission and reopen it.
+
 A webview app must be installed for all users (or in all spaces, so-called Dual app, Second space, etc.) to be selectable. Maybe deleting redundant users is alternative.
 adb command:
 

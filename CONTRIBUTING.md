@@ -47,16 +47,22 @@ Guidelines:
   frameworks provide them at runtime, and packaging their classes into the APK
   breaks module loading.
 - **Design:** shared, framework-agnostic logic lives in
-  `WebViewProviderInjector` (in `:injector`, alongside `Logger`);
+  `WebViewProviderInjector` (in `:injector`, alongside `Logger` and
+  `WebViewPackages`);
   `AnyWebView` (de.robv), `AnyWebViewModule` (libxposed API 101, in `app`) and
   `AnyWebViewApi100Module` (annotation-style libxposed API 100, in
   `:entry-api100`) are thin adapters. Keep it that way: no Xposed imports in the
   injector, no duplicated logic in the adapters.
-- **Dependencies:** avoid new ones. The module currently ships zero runtime
-  dependencies.
-- **Scope:** AnyWebView makes WebView providers selectable - it does not modify
-  WebView behavior. Out-of-scope requests (ad-blocking, filter lists, provider
-  settings UIs) will be declined.
+- **Dependencies:** avoid new ones. The only bundled runtime library is
+  libxposed's `service` library (used by the companion app to sync the saved
+  choice to the framework); all Xposed APIs and the API 100 interface sources
+  stay `compileOnly`. Any other external runtime dependency needs prior
+  agreement in an issue.
+- **Scope:** AnyWebView makes WebView providers selectable and can remember and
+  restore that selection across reboots; its companion settings screen is only
+  for picking and restoring that provider. It does not modify WebView behavior
+  itself: out-of-scope requests (ad-blocking, filter lists, changing page content,
+  or settings UIs for a provider's own browsing behavior) will be declined.
 - **PR description:** say what you tested and, just as important, what you did
   *not* test. Honest "untested" notes are respected here, not punished.
 

@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Scope note:** AnyWebView only makes additional WebView providers selectable in developer options. It does not and cannot change WebView behavior itself - things like ad-blocking, filter lists, or provider settings UIs belong to the WebView provider (e.g. Cromite), not to this module, and will be declined.
+        **Scope note:** AnyWebView makes additional WebView providers selectable in developer options and can remember and restore that selection across reboots (its settings screen is only for choosing and restoring that provider). It does not change WebView behavior itself - things like ad-blocking, filter lists, or a provider's own browsing settings belong to the WebView provider app (e.g. Cromite), not to this module, and will be declined.
   - type: textarea
     id: problem
     attributes:

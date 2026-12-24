@@ -14,3 +14,7 @@ android {
     }
     namespace 'com.thinkdifferent.anywebview.injector'
 }
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}
