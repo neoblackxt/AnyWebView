@@ -42,11 +42,15 @@ Guidelines:
 - **Build:** JDK 17, `./gradlew build` must pass (that includes lint, and CI
   runs it on every push).
 - **Compatibility:** `minSdk` is 24. Newer Android APIs may only be used behind
-  version checks or reflection. Both Xposed APIs (`de.robv`, libxposed) must
-  stay `compileOnly` - the frameworks provide them at runtime.
+  version checks or reflection. Every Xposed API (`de.robv`, libxposed 101 and
+  the vendored API 100 sources in `:api100-api`) must stay `compileOnly` - the
+  frameworks provide them at runtime, and packaging their classes into the APK
+  breaks module loading.
 - **Design:** shared, framework-agnostic logic lives in
-  `WebViewProviderInjector`; `AnyWebView` (de.robv) and `AnyWebViewModule`
-  (libxposed) are thin adapters. Keep it that way: no Xposed imports in the
+  `WebViewProviderInjector` (in `:injector`, alongside `Logger`);
+  `AnyWebView` (de.robv), `AnyWebViewModule` (libxposed API 101, in `app`) and
+  `AnyWebViewApi100Module` (annotation-style libxposed API 100, in
+  `:entry-api100`) are thin adapters. Keep it that way: no Xposed imports in the
   injector, no duplicated logic in the adapters.
 - **Dependencies:** avoid new ones. The module currently ships zero runtime
   dependencies.

@@ -18,7 +18,14 @@ It tries to detect all system webviews and add them to the developer options -> 
 
 Android 7.0 is the minimum: the WebView provider-selection mechanism this app hooks was introduced in Nougat, so there is nothing to hook on older releases.
 
-Framework requirement: v1.4's modern entry point targets libxposed API 101, so the framework must implement libxposed API >= 101 (e.g. Vector-SR, LSPosed 1.11+). JingMatrix's Vector 2.0 release implements only API 100 and cannot load v1.4, while newer Vector canary builds (post-2.0) implement API 101 and work - see [#32](https://github.com/neoblackxt/AnyWebView/issues/32). The legacy `de.robv` entry point is still included for pre-libxposed frameworks.
+Framework requirement: the v1.4 - v1.4.5 release APKs only contain the libxposed API 101 entry point and need a framework implementing libxposed API >= 101 (e.g. Vector-SR, Vector v2.1 and later, LSPosed 2.2.1). Earlier text here and in [#32](https://github.com/neoblackxt/AnyWebView/issues/32) listed "LSPosed 1.11+" as API >= 101; that was wrong — JingMatrix's LSPosed 1.11 implements API 100 and cannot run v1.4 - v1.4.5 (see [#41](https://github.com/neoblackxt/AnyWebView/issues/41)). On API 100 frameworks use v1.3 (loaded as a legacy `de.robv` module) or a build from master that includes the dual-entry change described next.
+
+Builds from master that include the dual-entry change declare two libxposed entry points in `META-INF/xposed/java_init.list`, and only one of them runs on a given framework:
+
+- `AnyWebViewModule` (no-arg constructor, `onSystemServerStarting`, interceptor API) on libxposed **API >= 101** frameworks (e.g. Vector-SR, Vector v2.2, LSPosed 2.2.1).
+- `AnyWebViewApi100Module` (`(XposedInterface, ModuleLoadedParam)` constructor, `onSystemServerLoaded`, `@XposedHooker` callbacks) on **annotation-style libxposed API 100** frameworks (official LSPosed v1.9.x, JingMatrix's LSPosed v1.11). Because `targetApiVersion` stays 101 (so Vector-family daemons still pick `java_init.list`), managers on API 100 frameworks may show a red "designed for a newer Xposed version" hint; the module can still be enabled and works.
+
+Real-device tested on this dual-entry build (Mi 10 Pro, Android 13): Vector v2.2 (API 102), JingMatrix LSPosed v1.11.0 (7209, API 100) and official LSPosed v1.9.2 (7024, API 100). Not yet tested on this build: official LSPosed 2.x, Vector-SR, Vector v2.0, and frameworks implementing the unreleased hooker-object variant of API 100. The legacy `de.robv` entry (`assets/xposed_init`) remains included for pre-libxposed frameworks that do not read `java_init.list`.
 
 Latest release compatibility:
 
