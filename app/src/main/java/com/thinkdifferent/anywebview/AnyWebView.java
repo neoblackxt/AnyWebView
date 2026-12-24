@@ -85,11 +85,11 @@ public class AnyWebView extends BaseXposedHookLoadPackage {
     private void hookServiceStartup(ClassLoader classLoader, boolean usesProviderField) {
         Class<?> serviceClass = findClass("com.android.server.webkit.WebViewUpdateService",
                 classLoader);
-        if (serviceClass == null) {
-            return;
-        }
-        Method onStart = findMethodExact(serviceClass, "onStart");
-        if (onStart != null) {
+        Method onStart = serviceClass == null ? null : findMethodExact(serviceClass, "onStart");
+        if (onStart == null) {
+            LOGGER.w(VIA + ": could not find WebViewUpdateService.onStart; skipping onStart startup"
+                    + " tasks (appendField=" + usesProviderField + ")");
+        } else {
             hookMethod(onStart, new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
@@ -125,6 +125,7 @@ public class AnyWebView extends BaseXposedHookLoadPackage {
     /**
      * Fallback for builds without getWebViewPackages(): rewriting the provider field after
      * each SystemImpl constructor returns makes the merged array visible to subsequent readers.
+     * Builds exposing zero constructors (count logged below) rely on the onStart hook to merge.
      */
     private void hookProviderFieldAfterConstruction(
             Class<?> classSystemImpl, final ClassLoader classLoader) {
@@ -135,8 +136,10 @@ public class AnyWebView extends BaseXposedHookLoadPackage {
                     + " nothing hooked");
             return;
         }
-        log(VIA + ": getWebViewPackages missing, hooking SystemImpl constructors,"
-                + " rewriting " + providerField.getName() + " after each returns");
+        int constructorCount = classSystemImpl.getDeclaredConstructors().length;
+        log(VIA + ": getWebViewPackages missing, hooking " + constructorCount
+                + " SystemImpl constructor(s), rewriting " + providerField.getName()
+                + " after each returns");
         hookAllConstructors(classSystemImpl, new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {

@@ -104,19 +104,28 @@ public class AnyWebViewModule extends XposedModule {
 
     @SuppressLint("NewApi")
     private void hookServiceStartup(ClassLoader classLoader, boolean usesProviderField,
-                                    String selected) throws ReflectiveOperationException {
+                                    String selected) {
         if (!usesProviderField && (selected == null || selected.isEmpty())) {
             return;
         }
-        Class<?> service = classLoader.loadClass("com.android.server.webkit.WebViewUpdateService");
-        Method onStart = service.getDeclaredMethod("onStart");
+        boolean restoreChoice = selected != null && !selected.isEmpty();
+        Method onStart;
+        try {
+            Class<?> service = classLoader.loadClass("com.android.server.webkit.WebViewUpdateService");
+            onStart = service.getDeclaredMethod("onStart");
+        } catch (ReflectiveOperationException | SecurityException e) {
+            logger.w(VIA + ": could not hook WebViewUpdateService.onStart (" + e + ");"
+                    + " skipping onStart startup tasks (appendField=" + usesProviderField
+                    + ", restoreChoice=" + restoreChoice + ")");
+            return;
+        }
         hook(onStart).intercept(chain -> {
             Object webViewService = chain.getThisObject();
             if (usesProviderField) {
-                // Samsung can initialize the field after the SystemImpl constructor returns.
+                // Some builds assign the provider field after the SystemImpl constructor returns.
                 injector.appendToService(webViewService, classLoader);
             }
-            if (selected != null && !selected.isEmpty()) {
+            if (restoreChoice) {
                 try {
                     hookInitialProviderChoice(webViewService, classLoader, selected);
                 } catch (Throwable e) {
@@ -140,7 +149,8 @@ public class AnyWebViewModule extends XposedModule {
     /**
      * Fallback for builds without getWebViewPackages(): rewriting the provider field after
      * each SystemImpl constructor returns makes the merged array visible to subsequent readers.
-     * All constructors are hooked rather than assuming the AOSP signature.
+     * All constructors are hooked rather than assuming the AOSP signature. When a build exposes
+     * no declared constructors (count 0 below), the WebViewUpdateService.onStart hook does the merge.
      */
     // Same API-26-only reasoning as onSystemServerStarting: this class is never loaded on
     // API 24-25, where the de.robv entry point applies.
@@ -154,9 +164,11 @@ public class AnyWebViewModule extends XposedModule {
                     + " to rewrite, nothing hooked");
             return;
         }
-        logger.d(VIA + ": getWebViewPackages missing, hooking SystemImpl constructors,"
-                + " rewriting " + providerField.getName() + " after each returns");
-        for (Constructor<?> constructor : classSystemImpl.getDeclaredConstructors()) {
+        Constructor<?>[] constructors = classSystemImpl.getDeclaredConstructors();
+        logger.d(VIA + ": getWebViewPackages missing, hooking " + constructors.length
+                + " SystemImpl constructor(s), rewriting " + providerField.getName()
+                + " after each returns");
+        for (Constructor<?> constructor : constructors) {
             hook(constructor).intercept(new XposedInterface.Hooker() {
                 @Override
                 public Object intercept(XposedInterface.Chain chain) throws Throwable {

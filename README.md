@@ -35,8 +35,10 @@ Latest release compatibility:
 | 10 - 12 | confirmed working | Vector SR + AOSmium/Cromite WebView, see [#32](https://github.com/neoblackxt/AnyWebView/issues/32) |
 | 13 - 14 | confirmed working | Vector SR + AOSmium WebView on an SM-G780G (stock One UI 13, LineageOS 22), see [#32](https://github.com/neoblackxt/AnyWebView/issues/32) |
 | 15 | confirmed working | Vector SR + AOSmium WebView on an SM-G780G, see [#32](https://github.com/neoblackxt/AnyWebView/issues/32) |
-| 16 | confirmed working | AOSP-style ROMs: LineageOS 16 QPR2 with Vector canary + KowSU, see [#32](https://github.com/neoblackxt/AnyWebView/issues/32); stock Pixel with Cromite, see [#35](https://github.com/neoblackxt/AnyWebView/issues/35). Samsung One UI: requires v1.4.5+ (constructor fallback for the inlined getter), see [#37](https://github.com/neoblackxt/AnyWebView/issues/37) |
+| 16 | confirmed working | AOSP-style ROMs: LineageOS 16 QPR2 with Vector canary + KowSU, see [#32](https://github.com/neoblackxt/AnyWebView/issues/32); stock Pixel with Cromite, see [#35](https://github.com/neoblackxt/AnyWebView/issues/35). Samsung One UI 8: requires v1.4.5+ (constructor fallback when `getWebViewPackages` is absent), see [#37](https://github.com/neoblackxt/AnyWebView/issues/37) |
 | 17 | confirmed working | Vector SR + AOSmium WebView on PixelOS (SM-G780G), see [#32](https://github.com/neoblackxt/AnyWebView/issues/32) |
+
+On Samsung One UI 9 / Android 17 (Galaxy Z Fold 7), `SystemImpl` exposes neither `getWebViewPackages` nor declared constructors to hook, so **the v1.4.5 release APK does not support it**. Builds from `master` that include [#39](https://github.com/neoblackxt/AnyWebView/pull/39) hook `WebViewUpdateService.onStart` to merge providers at service startup; the reporter confirmed that branch build on Fold 7 with Vector 2.2 ([comment](https://github.com/neoblackxt/AnyWebView/pull/39#issuecomment-7499898133)), and an earlier boot log showed AOSmium appended at `onStart` ([log](https://github.com/neoblackxt/AnyWebView/pull/39#issuecomment-7262173758)).
 
 ### Usage
 

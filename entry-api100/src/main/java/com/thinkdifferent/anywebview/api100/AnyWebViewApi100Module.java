@@ -108,15 +108,23 @@ public class AnyWebViewApi100Module extends XposedModule {
         }
     }
 
-    private void hookServiceStartup(boolean usesProviderField, String selected)
-            throws ReflectiveOperationException {
+    private void hookServiceStartup(boolean usesProviderField, String selected) {
         appendFieldAtStartup = usesProviderField;
         startupSelected = selected;
-        Method onStart = classLoader.loadClass("com.android.server.webkit.WebViewUpdateService")
-                .getDeclaredMethod("onStart");
+        boolean hasChoice = selected != null && !selected.isEmpty();
+        Method onStart;
+        try {
+            onStart = classLoader.loadClass("com.android.server.webkit.WebViewUpdateService")
+                    .getDeclaredMethod("onStart");
+        } catch (ReflectiveOperationException | SecurityException e) {
+            logger.w(VIA + ": could not hook WebViewUpdateService.onStart (" + e + ");"
+                    + " skipping onStart startup tasks (appendField=" + usesProviderField
+                    + ", hasSavedChoice=" + hasChoice + ")");
+            return;
+        }
         hook(onStart, WebViewServiceOnStartHooker.class);
         log(TAG + ": hooked WebViewUpdateService.onStart (appendField=" + usesProviderField
-                + ", hasSavedChoice=" + (selected != null && !selected.isEmpty()) + ")");
+                + ", hasSavedChoice=" + hasChoice + ")");
     }
 
     /** Same fallback as the API 101 entry for builds without getWebViewPackages(). */

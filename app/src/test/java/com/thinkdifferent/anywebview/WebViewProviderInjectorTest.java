@@ -117,14 +117,14 @@ public class WebViewProviderInjectorTest {
     }
 
     @Test
-    public void serviceStartupInjectsAfterInlinedInitialization() throws Exception {
+    public void serviceStartupInjectsWhenFieldAssignedAfterConstruction() throws Exception {
         WebViewProviderInfo stock = provider("stock");
         WebViewProviderInfo extra = provider("extra");
         seedCache(new WebViewProviderInfo[]{extra}, Collections.emptyMap());
         LateSystemImpl systemImpl = new LateSystemImpl();
         Field field = injector.findProviderPackagesField(LateSystemImpl.class, CLASS_LOADER);
 
-        // The constructor hook sees no providers on Samsung's optimized Android 17 build.
+        // On some builds the provider field is still null when the constructors return.
         injector.appendToField(systemImpl, field, CLASS_LOADER);
         assertNull(systemImpl.mWebViewProviderPackages);
         systemImpl.mWebViewProviderPackages = new WebViewProviderInfo[]{stock};

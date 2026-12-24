@@ -208,17 +208,103 @@ public final class WebViewProviderInjector {
         }
     }
 
-    /** Handles ROMs that initialize SystemImpl's fields outside its own constructor. */
+    /**
+     * Appends providers after WebView service startup on builds that assign SystemImpl's
+     * provider field only after its constructors return. The updater and SystemInterface
+     * fields are found by name first, then by unique matching field type in the hierarchy.
+     */
     public void appendToService(Object service, ClassLoader classLoader) {
         try {
-            Object systemImpl = getField(getField(service, "mImpl"), "mSystemInterface");
-            Field providers = findProviderPackagesField(systemImpl.getClass(), classLoader);
+            Object updater = findServiceUpdater(service, classLoader);
+            Object systemInterface = findSystemInterface(updater, classLoader);
+            Field providers = findProviderPackagesField(systemInterface.getClass(), classLoader);
             if (providers != null) {
-                appendToField(systemImpl, providers, classLoader);
+                appendToField(systemInterface, providers, classLoader);
             }
         } catch (Throwable t) {
             logger.e(via + ": failed to append providers at WebView service startup", t);
         }
+    }
+
+    private static Object findServiceUpdater(Object service, ClassLoader classLoader)
+            throws ReflectiveOperationException {
+        Field field = findFieldByNameOrType(service.getClass(), "mImpl",
+                type -> {
+                    Class<?> systemInterfaceType = loadClassOrNull(classLoader,
+                            "com.android.server.webkit.SystemInterface");
+                    return systemInterfaceType != null
+                            && declaresFieldOfType(type, systemInterfaceType);
+                });
+        return field.get(service);
+    }
+
+    private static Object findSystemInterface(Object updater, ClassLoader classLoader)
+            throws ReflectiveOperationException {
+        Field field = findFieldByNameOrType(updater.getClass(), "mSystemInterface",
+                type -> type == loadClassOrNull(classLoader,
+                        "com.android.server.webkit.SystemInterface"));
+        return field.get(updater);
+    }
+
+    private static Class<?> loadClassOrNull(ClassLoader classLoader, String name) {
+        try {
+            return classLoader.loadClass(name);
+        } catch (ClassNotFoundException missing) {
+            return null;
+        }
+    }
+
+    private static boolean declaresFieldOfType(Class<?> cls, Class<?> fieldType) {
+        for (Class<?> c = cls; c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field field : c.getDeclaredFields()) {
+                if (field.getType() == fieldType) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Finds a field by exact name along the class hierarchy first, then by the only field
+     * accepted by {@code typeMatcher}. Refuses ambiguous type matches rather than picking one.
+     * Package-private so unit tests in this package can exercise the lookup directly.
+     */
+    static Field findFieldByNameOrType(Class<?> cls, String preferredName,
+                                       FieldTypeMatcher typeMatcher)
+            throws NoSuchFieldException {
+        for (Class<?> c = cls; c != null && c != Object.class; c = c.getSuperclass()) {
+            try {
+                Field field = c.getDeclaredField(preferredName);
+                field.setAccessible(true);
+                return field;
+            } catch (NoSuchFieldException missingInThisClass) {
+                // Continue with parent classes before falling back to type matching.
+            }
+        }
+        Field match = null;
+        for (Class<?> c = cls; c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field candidate : c.getDeclaredFields()) {
+                if (!typeMatcher.matches(candidate.getType())) {
+                    continue;
+                }
+                if (match != null) {
+                    throw new NoSuchFieldException("ambiguous fallback type for " + preferredName
+                            + " on " + cls.getName());
+                }
+                match = candidate;
+            }
+        }
+        if (match == null) {
+            throw new NoSuchFieldException(preferredName + " and no field matching expected type on "
+                    + cls.getName());
+        }
+        match.setAccessible(true);
+        return match;
+    }
+
+    interface FieldTypeMatcher {
+        boolean matches(Class<?> fieldType);
     }
 
     public void onWebViewServiceStarted(Object service) {
@@ -256,7 +342,7 @@ public final class WebViewProviderInjector {
             if (selected == null) {
                 return;
             }
-            Object impl = getField(service, "mImpl");
+            Object impl = findServiceUpdater(service, classLoader);
             // Recheck the preference in case the user cleared it during validation.
             if (!canSelectProvider(context, impl, classLoader, selected)
                     || !selected.equals(readSelectionFromProvider(context))) {
@@ -326,7 +412,7 @@ public final class WebViewProviderInjector {
         try {
             method = impl.getClass().getMethod("getValidWebViewPackages");
         } catch (NoSuchMethodException inlined) {
-            // Samsung folds this into the published Binder's read-only method.
+            // Some builds expose getValidWebViewPackages only on the published Binder service.
             Class<?> manager = classLoader.loadClass("android.os.ServiceManager");
             target = manager.getMethod("getService", String.class).invoke(null, "webviewupdate");
             if (target == null) {
