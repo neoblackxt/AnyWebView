@@ -96,7 +96,7 @@ public class AnyWebViewModule extends XposedModule {
         try {
             return getRemotePreferences(WebViewProviderInjector.SELECTION_PREFS_GROUP)
                     .getString(WebViewProviderInjector.SELECTION_PREFS_KEY, null);
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
             logger.e(VIA + ": could not read the saved WebView choice", e);
             return null;
         }

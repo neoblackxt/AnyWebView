@@ -52,6 +52,7 @@ repositories {
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'io.github.libxposed:api:101.0.1'
     implementation('io.github.libxposed:service:101.0.0') {
         // The 101 service and Binder interface artifacts contain only Java code.
         exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib'
