@@ -86,11 +86,8 @@ public final class WebViewSettingsActivity extends Activity {
                     case CLEARED:
                         message = R.string.selection_cleared;
                         break;
-                    case SAVED_FOR_LATER:
-                        message = R.string.provider_pending;
-                        break;
-                    case SAVED_LOCALLY:
-                        message = R.string.selection_saved_locally;
+                    case ROOT_FAILED:
+                        message = R.string.root_failed_grant_permission;
                         break;
                     default:
                         message = R.string.selection_save_failed;
