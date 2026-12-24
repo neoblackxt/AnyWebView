@@ -2,14 +2,11 @@ package com.thinkdifferent.anywebview;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.database.Cursor;
-import android.net.Uri;
 import android.os.Build;
 
 import java.io.IOException;
 
 final class WebViewSelection {
-    private static final Uri LEGACY_URI = Uri.parse("content://com.thinkdifferent.anywebview.selection");
     static final String GROUP = "webview_selection";
     static final String KEY = "selected_package";
 
@@ -25,13 +22,6 @@ final class WebViewSelection {
     static String get(Context context) {
         String selected = preferences(context).getString(KEY, null);
         return selected == null || selected.isEmpty() ? null : selected;
-    }
-
-    static String readForLegacyHook(Context systemContext) {
-        try (Cursor cursor = systemContext.getContentResolver().query(
-                LEGACY_URI, null, null, null, null)) {
-            return cursor != null && cursor.moveToFirst() ? cursor.getString(0) : null;
-        }
     }
 
     static synchronized void syncRemote(Context context) {

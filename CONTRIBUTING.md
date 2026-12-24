@@ -47,7 +47,8 @@ Guidelines:
   frameworks provide them at runtime, and packaging their classes into the APK
   breaks module loading.
 - **Design:** shared, framework-agnostic logic lives in
-  `WebViewProviderInjector` (in `:injector`, alongside `Logger`);
+  `WebViewProviderInjector` (in `:injector`, alongside `Logger` and
+  `WebViewPackages`);
   `AnyWebView` (de.robv), `AnyWebViewModule` (libxposed API 101, in `app`) and
   `AnyWebViewApi100Module` (annotation-style libxposed API 100, in
   `:entry-api100`) are thin adapters. Keep it that way: no Xposed imports in the

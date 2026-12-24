@@ -13,6 +13,8 @@ import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.thinkdifferent.anywebview.injector.WebViewPackages;
+
 import java.text.Collator;
 import java.util.ArrayList;
 import java.util.List;

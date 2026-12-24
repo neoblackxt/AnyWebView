@@ -3,9 +3,11 @@ package com.thinkdifferent.anywebview.injector;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
+import android.database.Cursor;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
+import android.net.Uri;
 import android.provider.Settings;
 import android.util.Base64;
 
@@ -214,12 +216,12 @@ public final class WebViewProviderInjector {
         }
     }
 
-    void onWebViewServiceStarted(Object service) {
+    public void onWebViewServiceStarted(Object service) {
         webViewService = service;
     }
 
     @SuppressLint("PrivateApi")
-    static Method findBootPhaseMethod(ClassLoader classLoader) throws ReflectiveOperationException {
+    public static Method findBootPhaseMethod(ClassLoader classLoader) throws ReflectiveOperationException {
         Class<?> manager = classLoader.loadClass("com.android.server.SystemServiceManager");
         for (Method method : manager.getDeclaredMethods()) {
             Class<?>[] parameters = method.getParameterTypes();
@@ -232,7 +234,7 @@ public final class WebViewProviderInjector {
         throw new NoSuchMethodException("SystemServiceManager.startBootPhase");
     }
 
-    void onBootPhase(int phase, ClassLoader classLoader) {
+    public void onBootPhase(int phase, ClassLoader classLoader) {
         Object service = webViewService;
         if (phase != PHASE_BOOT_COMPLETED || service == null) {
             return;
@@ -245,14 +247,14 @@ public final class WebViewProviderInjector {
     private void restoreSelection(Object service, ClassLoader classLoader) {
         try {
             Context context = (Context) service.getClass().getMethod("getContext").invoke(service);
-            String selected = WebViewSelection.readForLegacyHook(context);
+            String selected = readSelectionFromProvider(context);
             if (selected == null) {
                 return;
             }
             Object impl = getField(service, "mImpl");
             // Recheck the preference in case the user cleared it during validation.
             if (!canSelectProvider(context, impl, classLoader, selected)
-                    || !selected.equals(WebViewSelection.readForLegacyHook(context))) {
+                    || !selected.equals(readSelectionFromProvider(context))) {
                 return;
             }
             if (selected.equals(changeProvider(impl, selected))) {
@@ -265,8 +267,17 @@ public final class WebViewProviderInjector {
         }
     }
 
+    /** Reads the saved selection exposed by the app's system-only ContentProvider. */
+    private static String readSelectionFromProvider(Context systemContext) {
+        Uri uri = Uri.parse("content://com.thinkdifferent.anywebview.selection");
+        try (Cursor cursor = systemContext.getContentResolver().query(
+                uri, null, null, null, null)) {
+            return cursor != null && cursor.moveToFirst() ? cursor.getString(0) : null;
+        }
+    }
+
     /** Let Android's own startup selection apply the choice once system settings are available. */
-    void useStartupSelection(Object service, Object impl, ClassLoader classLoader,
+    public void useStartupSelection(Object service, Object impl, ClassLoader classLoader,
                              String selected) {
         try {
             Context context = (Context) service.getClass().getMethod("getContext").invoke(service);
@@ -336,7 +347,7 @@ public final class WebViewProviderInjector {
         return result instanceof PackageInfo ? ((PackageInfo) result).packageName : (String) result;
     }
 
-    static Object getField(Object receiver, String name) throws ReflectiveOperationException {
+    public static Object getField(Object receiver, String name) throws ReflectiveOperationException {
         Field field = receiver.getClass().getDeclaredField(name);
         field.setAccessible(true);
         return field.get(receiver);
