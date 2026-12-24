@@ -7,6 +7,9 @@ import static org.junit.Assert.assertTrue;
 
 import android.webkit.WebViewProviderInfo;
 
+import com.thinkdifferent.anywebview.injector.Logger;
+import com.thinkdifferent.anywebview.injector.WebViewProviderInjector;
+
 import org.junit.Test;
 
 import java.lang.reflect.Array;

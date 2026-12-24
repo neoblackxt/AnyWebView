@@ -6,6 +6,9 @@ import static com.thinkdifferent.anywebview.XposedHelpersWraper.hookAllConstruct
 import static com.thinkdifferent.anywebview.XposedHelpersWraper.hookMethod;
 import static com.thinkdifferent.anywebview.XposedHelpersWraper.log;
 
+import com.thinkdifferent.anywebview.injector.Logger;
+import com.thinkdifferent.anywebview.injector.WebViewProviderInjector;
+
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 

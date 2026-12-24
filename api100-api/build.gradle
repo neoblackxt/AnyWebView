@@ -1,0 +1,26 @@
+apply plugin: 'com.android.library'
+
+android {
+    compileSdk 36
+    defaultConfig {
+        minSdk 24
+    }
+    buildFeatures {
+        buildConfig = false
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+    namespace 'com.thinkdifferent.anywebview.api100stubs'
+    lint {
+        // Compile-only annotation dependency, deliberately pinned; it never reaches the APK.
+        disable 'GradleDependency'
+    }
+}
+
+dependencies {
+    // Used only to compile the vendored sources. This module is referenced through
+    // compileOnly, so neither androidx.annotation nor io.github.libxposed classes are packaged.
+    compileOnly 'androidx.annotation:annotation:1.3.0'
+}

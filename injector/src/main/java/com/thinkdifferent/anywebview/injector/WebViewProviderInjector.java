@@ -1,4 +1,4 @@
-package com.thinkdifferent.anywebview;
+package com.thinkdifferent.anywebview.injector;
 
 import android.content.Context;
 import android.content.pm.PackageInfo;

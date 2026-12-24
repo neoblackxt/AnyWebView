@@ -1,1 +1,4 @@
 include ':app'
+include ':injector'
+include ':api100-api'
+include ':entry-api100'

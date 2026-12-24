@@ -1,0 +1,25 @@
+apply plugin: 'com.android.library'
+
+android {
+    compileSdk 36
+    defaultConfig {
+        minSdk 24
+    }
+    buildFeatures {
+        buildConfig = false
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+    namespace 'com.thinkdifferent.anywebview.api100'
+}
+
+dependencies {
+    implementation project(':injector')
+    // Annotation-style libxposed API 100 was never published to Maven Central. Compile against
+    // the vendored interface sources and let the framework provide them at runtime.
+    compileOnly project(':api100-api')
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation project(':api100-api')
+}
