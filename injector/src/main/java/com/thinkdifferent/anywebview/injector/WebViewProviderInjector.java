@@ -340,16 +340,42 @@ public final class WebViewProviderInjector {
 
     private static String changeProvider(Object impl, String selected)
             throws ReflectiveOperationException {
-        Method method;
-        try {
-            method = impl.getClass().getMethod("changeProviderAndSetting", String.class);
-        } catch (NoSuchMethodException inlined) {
-            // This is the same update method Samsung calls from its Binder entry point.
-            method = impl.getClass().getDeclaredMethod("updateCurrentWebViewPackage", String.class);
-        }
+        Method method = findChangeProviderMethod(impl.getClass());
         method.setAccessible(true);
         Object result = method.invoke(impl, selected);
         return result instanceof PackageInfo ? ((PackageInfo) result).packageName : (String) result;
+    }
+
+    /**
+     * Resolves the switch method across visibility levels: public on Android 15+, package-private
+     * changeProviderAndSetting on Android 9-14, then updateCurrentWebViewPackage (Android 12+)
+     * where changeProviderAndSetting is absent. Package-private helpers exist only for unit tests.
+     */
+    static Method findChangeProviderMethod(Class<?> implClass) throws NoSuchMethodException {
+        try {
+            return implClass.getMethod("changeProviderAndSetting", String.class);
+        } catch (NoSuchMethodException publicMissing) {
+            // Expected on Android 9-14 where the method is package-private.
+        }
+        Method declared = findDeclaredInHierarchy(implClass, "changeProviderAndSetting");
+        if (declared != null) {
+            return declared;
+        }
+        Method update = findDeclaredInHierarchy(implClass, "updateCurrentWebViewPackage");
+        if (update != null) {
+            return update;
+        }
+        throw new NoSuchMethodException("changeProviderAndSetting / updateCurrentWebViewPackage");
+    }
+
+    private static Method findDeclaredInHierarchy(Class<?> cls, String name) {
+        for (Class<?> c = cls; c != null && c != Object.class; c = c.getSuperclass()) {
+            try {
+                return c.getDeclaredMethod(name, String.class);
+            } catch (NoSuchMethodException ignored) {
+            }
+        }
+        return null;
     }
 
     public static Object getField(Object receiver, String name) throws ReflectiveOperationException {
