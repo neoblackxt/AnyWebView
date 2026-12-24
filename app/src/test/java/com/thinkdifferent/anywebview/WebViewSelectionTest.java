@@ -14,7 +14,7 @@ public class WebViewSelectionTest {
 
     @Test
     public void rootFailureMapsToRootFailedRegardlessOfSyncState() {
-        // Maintainer rule: su may be missing, hidden, or refuse silently; never distinguish them.
+        // su may be missing, hidden, or refuse silently; the UI deliberately uses one failure message.
         assertEquals(WebViewSelection.Result.ROOT_FAILED,
                 WebViewSelection.outcomeFor(false, true, false));
         assertEquals(WebViewSelection.Result.ROOT_FAILED,
