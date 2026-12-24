@@ -9,7 +9,6 @@ public final class WebViewServiceOnStartHooker implements XposedInterface.Hooker
 
     @BeforeInvocation
     public static void before(XposedInterface.BeforeHookCallback callback) {
-        AnyWebViewApi100Module.injector().appendToService(
-                callback.getThisObject(), AnyWebViewApi100Module.classLoader());
+        AnyWebViewApi100Module.onWebViewServiceOnStart(callback.getThisObject());
     }
 }

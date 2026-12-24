@@ -4,12 +4,12 @@ import android.annotation.SuppressLint;
 import android.util.Log;
 
 import com.thinkdifferent.anywebview.injector.Logger;
+import com.thinkdifferent.anywebview.injector.StartupChoiceTarget;
 import com.thinkdifferent.anywebview.injector.WebViewProviderInjector;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
@@ -94,8 +94,8 @@ public class AnyWebViewModule extends XposedModule {
 
     private String readStartupSelection() {
         try {
-            return getRemotePreferences(WebViewSelection.GROUP)
-                    .getString(WebViewSelection.KEY, null);
+            return getRemotePreferences(WebViewProviderInjector.SELECTION_PREFS_GROUP)
+                    .getString(WebViewProviderInjector.SELECTION_PREFS_KEY, null);
         } catch (RuntimeException e) {
             logger.e(VIA + ": could not read the saved WebView choice", e);
             return null;
@@ -130,21 +130,9 @@ public class AnyWebViewModule extends XposedModule {
     @SuppressLint("NewApi")
     private void hookInitialProviderChoice(Object service, ClassLoader classLoader, String selected)
             throws ReflectiveOperationException {
-        Object impl = WebViewProviderInjector.getField(service, "mImpl");
-        Object target = impl;
-        Method findPreferred;
-        try {
-            findPreferred = target.getClass().getDeclaredMethod("findPreferredWebViewPackage");
-        } catch (NoSuchMethodException olderAndroid) {
-            target = WebViewProviderInjector.getField(impl, "mWebViewUpdater");
-            findPreferred = target.getClass().getDeclaredMethod("findPreferredWebViewPackage");
-        }
-        Object updater = target;
-        AtomicBoolean pending = new AtomicBoolean(true);
-        hook(findPreferred).intercept(chain -> {
-            if (chain.getThisObject() == updater && pending.compareAndSet(true, false)) {
-                injector.useStartupSelection(service, impl, classLoader, selected);
-            }
+        StartupChoiceTarget choice = new StartupChoiceTarget(injector, service, classLoader, selected);
+        hook(choice.method()).intercept(chain -> {
+            choice.beforeInvoke(chain.getThisObject());
             return chain.proceed();
         });
     }

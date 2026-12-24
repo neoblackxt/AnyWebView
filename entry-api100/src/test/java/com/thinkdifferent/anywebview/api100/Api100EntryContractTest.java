@@ -48,6 +48,7 @@ public class Api100EntryContractTest {
                 GetWebViewPackagesHooker.class,
                 SystemImplConstructorHooker.class,
                 WebViewServiceOnStartHooker.class,
+                PreferredChoiceHooker.class,
         };
         for (Class<?> hooker : hookers) {
             assertNotNull(hooker.getName(), hooker.getAnnotation(XposedHooker.class));

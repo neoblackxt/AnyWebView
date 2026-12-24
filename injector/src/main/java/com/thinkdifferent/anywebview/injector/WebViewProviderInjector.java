@@ -39,6 +39,11 @@ import java.util.Set;
  */
 public final class WebViewProviderInjector {
 
+    /** SharedPreferences group used to sync the saved WebView choice via remote preferences. */
+    public static final String SELECTION_PREFS_GROUP = "webview_selection";
+    /** SharedPreferences key of the saved WebView package name. */
+    public static final String SELECTION_PREFS_KEY = "selected_package";
+
     /** Which entry point owns this instance, for log attribution. */
     private final String via;
     /** Framework-appropriate log sink, supplied by the entry point. */
